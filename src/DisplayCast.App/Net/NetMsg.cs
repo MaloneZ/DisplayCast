@@ -42,6 +42,7 @@ public class NetMsg
     public string? CurrentItem { get; set; }
     public int Volume { get; set; } = 100;
     public bool ScreenOn { get; set; } = true;
+    public bool ForceFullscreen { get; set; } = true;
     public int PreviewIntervalSeconds { get; set; }
     public int TcpPort { get; set; } = Protocol.DefaultTcpPort;
 
@@ -53,7 +54,7 @@ public class NetMsg
     public int FileLength { get; set; }
     public List<string>? Files { get; set; }
 
-    // 控制动作：next / prev / screen_on / screen_off / volume / restart
+    // 控制动作：next / prev / screen_on / screen_off / volume / restart / fullscreen_on / fullscreen_off
     public string? ControlAction { get; set; }
     public int Value { get; set; }
 

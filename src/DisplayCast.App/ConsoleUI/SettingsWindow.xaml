@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="设置"
-        Width="460" Height="560"
+        Width="480" Height="640"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
         WindowStyle="SingleBorderWindow">
@@ -11,6 +11,11 @@
 
         <TextBlock Text="设备名称" Margin="0,16,0,0"/>
         <TextBox x:Name="DeviceNameBox" Margin="0,6,0,0" Padding="6,4"/>
+        <TextBlock Text="提示：设备名可随时修改，不影响控制端识别。" Foreground="#888888" FontSize="11" Margin="0,4,0,0"/>
+
+        <TextBlock Text="设备码（唯一标识，不可修改）" Margin="0,16,0,0"/>
+        <TextBox x:Name="DeviceCodeText" Margin="0,6,0,0" Padding="6,4" IsReadOnly="True" Background="#F5F5F5"/>
+        <TextBlock Text="设备码根据安装时间戳生成，与控制端同步、识别设备时使用，改名不会改变设备码。" Foreground="#888888" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"/>
 
         <CheckBox x:Name="AutoStartBox" Content="开机自动启动" Margin="0,16,0,0"/>
 

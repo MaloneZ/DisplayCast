@@ -10,6 +10,7 @@ public class DeviceViewModel : INotifyPropertyChanged
     private string? _currentItem;
     private BitmapImage? _preview;
     private bool _screenOn = true;
+    private bool _forceFullscreen = true;
     private int _volume = 100;
     private string _remark = "";
 
@@ -43,6 +44,12 @@ public class DeviceViewModel : INotifyPropertyChanged
     {
         get => _screenOn;
         set { if (_screenOn != value) { _screenOn = value; OnChanged(nameof(ScreenOn)); } }
+    }
+
+    public bool ForceFullscreen
+    {
+        get => _forceFullscreen;
+        set { if (_forceFullscreen != value) { _forceFullscreen = value; OnChanged(nameof(ForceFullscreen)); } }
     }
 
     public int Volume

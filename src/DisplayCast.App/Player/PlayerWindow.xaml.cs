@@ -23,6 +23,7 @@ public partial class PlayerWindow : Window
     private byte[]? _lastPreview;
     private int _volume;
     private bool _screenOn = true;
+    private bool _forceFullscreen = true;
     private bool _wasOffBySchedule;
     private DateTime _lastScheduleCheck = DateTime.MinValue;
 
@@ -31,6 +32,7 @@ public partial class PlayerWindow : Window
         InitializeComponent();
         _settings = settings;
         _volume = Math.Clamp(settings.Volume, 0, 100);
+        _forceFullscreen = settings.ForceFullscreen;
         VideoPlayer.Volume = _volume / 100.0;
 
         ApplyScreenBounds();
@@ -50,6 +52,7 @@ public partial class PlayerWindow : Window
     public string? DeviceCurrentItem { get; private set; }
     public int Volume => _volume;
     public bool ScreenOn => _screenOn;
+    public bool ForceFullscreen => _forceFullscreen;
     public int PreviewIntervalSeconds => _settings.PreviewIntervalSeconds;
     public int TcpPort => _settings.TcpPort;
 
@@ -226,6 +229,39 @@ public partial class PlayerWindow : Window
     {
         _screenOn = on;
         ScreenOffOverlay.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>
+    /// 设置强制全屏显示：关闭时仅隐藏播放窗口（进程与播放引擎继续运行），
+    /// 不结束播放端进程，可随时唤醒并恢复显示。
+    /// </summary>
+    public void SetForceFullscreen(bool on)
+    {
+        _forceFullscreen = on;
+        _settings.ForceFullscreen = on;
+
+        if (on)
+        {
+            Show();
+            WindowState = WindowState.Normal;
+            Topmost = true;
+            Activate();
+        }
+        else
+        {
+            Hide();
+        }
+    }
+
+    /// <summary>唤醒并恢复显示（供强制全屏恢复或用户手动唤醒使用）。</summary>
+    public void WakeUp()
+    {
+        _forceFullscreen = true;
+        _settings.ForceFullscreen = true;
+        Show();
+        WindowState = WindowState.Normal;
+        Topmost = true;
+        Activate();
     }
 
     public void SetVolume(int value)

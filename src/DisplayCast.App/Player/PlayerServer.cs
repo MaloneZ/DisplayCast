@@ -82,6 +82,7 @@ public class PlayerServer
                     CurrentItem = _window.DeviceCurrentItem,
                     Volume = _window.Volume,
                     ScreenOn = _window.ScreenOn,
+                    ForceFullscreen = _window.ForceFullscreen,
                     PreviewIntervalSeconds = _window.PreviewIntervalSeconds,
                     TcpPort = _window.TcpPort
                 }));
@@ -131,6 +132,8 @@ public class PlayerServer
                             case "screen_off": _window.SetScreen(false); break;
                             case "volume": _window.SetVolume(msg.Value); break;
                             case "restart": _window.RemoteRestart(); break;
+                            case "fullscreen_on": _window.SetForceFullscreen(true); break;
+                            case "fullscreen_off": _window.SetForceFullscreen(false); break;
                             default: ok = false; err = "未知控制命令"; break;
                         }
                     });

@@ -28,9 +28,9 @@
         <!-- 主内容区 -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="380"/>
-                <ColumnDefinition Width="300"/>
+                <ColumnDefinition Width="360"/>
                 <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="320"/>
             </Grid.ColumnDefinitions>
 
             <!-- 设备列表 -->
@@ -42,8 +42,13 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <TextBlock Grid.Row="0" Text="设备列表" FontWeight="SemiBold" Padding="12,10"/>
-                    <ListView x:Name="DevicesList" Grid.Row="1" SelectionMode="Extended" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <TextBlock Grid.Row="0" Text="设备列表（可拖动排序）" FontWeight="SemiBold" Padding="12,10"/>
+                    <ListView x:Name="DevicesList" Grid.Row="1" SelectionMode="Extended" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                              SelectionChanged="DevicesList_SelectionChanged"
+                              PreviewMouseLeftButtonDown="DevicesList_PreviewMouseLeftButtonDown"
+                              PreviewMouseMove="DevicesList_PreviewMouseMove"
+                              Drop="DevicesList_Drop"
+                              AllowDrop="True">
                         <ListView.ItemTemplate>
                             <DataTemplate>
                                 <Grid Margin="4" Width="350">
@@ -88,6 +93,18 @@
                                             <TextBlock Text="{Binding Volume, StringFormat=音量{0}}" Foreground="#666666" FontSize="12" Margin="8,0,0,0"/>
                                         </StackPanel>
                                         <TextBlock Text="{Binding CurrentItem, StringFormat=正在播放：{0}}" Foreground="#999999" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                        <TextBlock Text="已关闭强制全屏" Foreground="#C62828" FontSize="11" Margin="0,2,0,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ForceFullscreen}" Value="False">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </StackPanel>
                                 </Grid>
                             </DataTemplate>
@@ -103,6 +120,7 @@
                                 <Button x:Name="DeviceNextButton" Content="下一首" Click="DeviceNextButton_Click" Padding="10,4" Margin="0,0,6,4"/>
                                 <Button x:Name="DevicePrevButton" Content="上一首" Click="DevicePrevButton_Click" Padding="10,4" Margin="0,0,6,4"/>
                                 <Button x:Name="DeviceScreenToggleButton" Content="开/关屏" Click="DeviceScreenToggleButton_Click" Padding="10,4" Margin="0,0,6,4"/>
+                                <Button x:Name="DeviceFullscreenToggleButton" Content="强制全屏" Click="DeviceFullscreenToggleButton_Click" Padding="10,4" Margin="0,0,6,4"/>
                                 <Button x:Name="VolumeDownButton" Content="音量-" Click="VolumeDownButton_Click" Padding="10,4" Margin="0,0,6,4"/>
                                 <Button x:Name="VolumeUpButton" Content="音量+" Click="VolumeUpButton_Click" Padding="10,4" Margin="0,0,6,4"/>
                                 <Button x:Name="DeviceRestartButton" Content="重启播放端" Click="DeviceRestartButton_Click" Padding="10,4" Margin="0,0,6,4"/>
@@ -118,8 +136,8 @@
                 </Grid>
             </Border>
 
-            <!-- 素材库 -->
-            <Border Grid.Column="1" BorderBrush="#DDDDDD" BorderThickness="0,0,1,0">
+            <!-- 素材库（右移） -->
+            <Border Grid.Column="2" BorderBrush="#DDDDDD" BorderThickness="1,0,0,0">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -133,7 +151,42 @@
                             <DataTemplate>
                                 <StackPanel Margin="2">
                                     <TextBlock Text="{Binding DisplayName}" FontSize="13" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding TypeLabel}" FontSize="11" Foreground="#999999"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                                        <TextBlock Text="{Binding TypeLabel}" FontSize="11" Foreground="#999999"/>
+                                        <TextBlock Text="{Binding FileSizeLabel, StringFormat= · {0}}" FontSize="11" Foreground="#999999">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding FileSizeLabel}" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding Resolution, StringFormat= · {0}}" FontSize="11" Foreground="#999999">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Resolution}" Value="{x:Null}">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding MediaDurationLabel, StringFormat= · 时长 {0}}" FontSize="11" Foreground="#999999">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding MediaDurationLabel}" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -145,8 +198,8 @@
                 </Grid>
             </Border>
 
-            <!-- 节目单 -->
-            <Grid Grid.Column="2">
+            <!-- 节目单（左移） -->
+            <Grid Grid.Column="1">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
@@ -157,8 +210,9 @@
 
                 <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="12,10,12,4">
                     <TextBlock Text="节目单" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                    <ComboBox x:Name="PlaylistCombo" Width="180" Margin="12,0,8,0" SelectionChanged="PlaylistCombo_SelectionChanged"/>
+                    <ComboBox x:Name="PlaylistCombo" Width="170" Margin="12,0,8,0" SelectionChanged="PlaylistCombo_SelectionChanged"/>
                     <Button x:Name="NewPlaylistButton" Content="新建" Click="NewPlaylistButton_Click" Padding="10,3" Margin="0,0,4,0"/>
+                    <Button x:Name="RenamePlaylistButton" Content="改名" Click="RenamePlaylistButton_Click" Padding="10,3" Margin="0,0,4,0"/>
                     <Button x:Name="DeletePlaylistButton" Content="删除" Click="DeletePlaylistButton_Click" Padding="10,3"/>
                     <TextBlock Text="顺序：" VerticalAlignment="Center" Margin="16,0,4,0" Foreground="#666666"/>
                     <ComboBox x:Name="OrderModeCombo" Width="90" SelectionChanged="OrderModeCombo_SelectionChanged">

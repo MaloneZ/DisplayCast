@@ -10,11 +10,11 @@
     <RootNamespace>DisplayCast</RootNamespace>
     <AssemblyName>DisplayCast</AssemblyName>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>0.2.1</Version>
+    <Version>0.3.0</Version>
     <AssemblyTitle>DisplayCast 播控</AssemblyTitle>
     <Product>DisplayCast</Product>
     <Description>局域网显示设备播控软件</Description>
-    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <NoWarn>$(NoWarn);WFO0003;CA2022</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

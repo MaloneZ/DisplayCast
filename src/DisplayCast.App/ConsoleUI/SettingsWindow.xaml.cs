@@ -21,6 +21,7 @@ public partial class SettingsWindow : Window
         _service = service;
 
         DeviceNameBox.Text = settings.DeviceName;
+        DeviceCodeText.Text = settings.DeviceCode;
         AutoStartBox.IsChecked = settings.AutoStartEnabled;
 
         // 角色专属面板

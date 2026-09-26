@@ -82,6 +82,7 @@ public class DiscoveryListener
         CurrentItem = _window.DeviceCurrentItem,
         Volume = _window.Volume,
         ScreenOn = _window.ScreenOn,
+        ForceFullscreen = _window.ForceFullscreen,
         TcpPort = _window.TcpPort
     });
 

@@ -17,6 +17,9 @@ public class AppSettings
     /// <summary>设备唯一 ID（用于控制台识别，自动生成并持久化）。</summary>
     public string DeviceId { get; set; } = "";
 
+    /// <summary>设备码：根据安装时间戳生成的唯一码，与设备名分开管理，改名不改变设备码。</summary>
+    public string DeviceCode { get; set; } = "";
+
     /// <summary>是否开机自启（默认开启）。</summary>
     public bool AutoStartEnabled { get; set; } = true;
 
@@ -42,4 +45,7 @@ public class AppSettings
 
     /// <summary>每日自动开屏时间 HH:mm（空 = 不自动开屏）。</summary>
     public string? ScreenOnTime { get; set; }
+
+    /// <summary>是否强制全屏显示（关闭时隐藏播放窗口但不结束进程，可随时唤醒）。</summary>
+    public bool ForceFullscreen { get; set; } = true;
 }

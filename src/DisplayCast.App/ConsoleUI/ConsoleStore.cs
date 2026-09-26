@@ -12,6 +12,10 @@ public class ConsoleData
     public Dictionary<string, string> Groups { get; set; } = new();
     /// <summary>设备备注：设备 Id -> 备注文本。</summary>
     public Dictionary<string, string> Remarks { get; set; } = new();
+    /// <summary>设备排序：设备 Id 的有序列表（拖动排序结果，持久化）。</summary>
+    public List<string> DeviceOrder { get; set; } = new();
+    /// <summary>设备当前应用的节目单：设备 Id -> 节目单 Id（下发时记录，用于点击设备高亮节目单）。</summary>
+    public Dictionary<string, string> DevicePlaylists { get; set; } = new();
 }
 
 /// <summary>控制台数据的读写。</summary>

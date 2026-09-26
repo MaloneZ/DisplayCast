@@ -70,6 +70,9 @@ public class DeviceClient
     public Task<NetMsg> ControlAsync(string action, int value = 0) =>
         RequestAsync(new NetMsg { Type = MsgType.Control, ControlAction = action, Value = value });
 
+    public Task<NetMsg> SetForceFullscreenAsync(bool on) =>
+        ControlAsync(on ? "fullscreen_on" : "fullscreen_off");
+
     public Task<NetMsg> EmergencyAsync(string text, int seconds) =>
         RequestAsync(new NetMsg { Type = MsgType.Emergency, EmergencyText = text, EmergencyDurationSeconds = seconds });
 

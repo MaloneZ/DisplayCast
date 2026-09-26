@@ -29,6 +29,15 @@ public class MediaItem
     /// <summary>显示名称。</summary>
     public string? Name { get; set; }
 
+    /// <summary>文件大小（字节），图片/视频素材使用，由控制台导入时填充。</summary>
+    public long FileSize { get; set; }
+
+    /// <summary>分辨率（宽 x 高），图片/视频素材使用，由控制台导入时填充。</summary>
+    public string? Resolution { get; set; }
+
+    /// <summary>媒体实际时长（秒），视频素材使用，由控制台导入时探测填充。</summary>
+    public double? MediaDurationSeconds { get; set; }
+
     [JsonIgnore]
     public string TypeLabel => Type switch
     {
@@ -37,6 +46,34 @@ public class MediaItem
         MediaType.Web => "网页",
         _ => "?"
     };
+
+    /// <summary>文件大小的人类可读格式（如 "2.3 MB"）。</summary>
+    [JsonIgnore]
+    public string FileSizeLabel
+    {
+        get
+        {
+            if (FileSize <= 0) return "";
+            if (FileSize < 1024) return $"{FileSize} B";
+            if (FileSize < 1024 * 1024) return $"{FileSize / 1024.0:F1} KB";
+            if (FileSize < 1024L * 1024 * 1024) return $"{FileSize / 1024.0 / 1024.0:F1} MB";
+            return $"{FileSize / 1024.0 / 1024.0 / 1024.0:F2} GB";
+        }
+    }
+
+    /// <summary>媒体实际时长的人类可读格式（如 "01:23"）。</summary>
+    [JsonIgnore]
+    public string MediaDurationLabel
+    {
+        get
+        {
+            if (MediaDurationSeconds == null || MediaDurationSeconds <= 0) return "";
+            var ts = TimeSpan.FromSeconds(MediaDurationSeconds.Value);
+            return ts.TotalHours >= 1
+                ? $"{(int)ts.TotalHours}:{ts.Minutes:D2}:{ts.Seconds:D2}"
+                : $"{ts.Minutes}:{ts.Seconds:D2}";
+        }
+    }
 
     [JsonIgnore]
     public string DisplayName =>

@@ -54,6 +54,8 @@ public class PlaybackEngine : IDisposable
     {
         _playlist = playlist;
         RebuildOrder();
+        // 重新下发节目单：内容可能变化，重置网页缓存以强制重新加载
+        ResetWebCache();
         _stepDone?.TrySetResult(true);
     }
 
@@ -120,8 +122,18 @@ public class PlaybackEngine : IDisposable
     private static TaskCompletionSource<bool> NewStep() =>
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>节目单是否仅含一个素材（单素材固定显示模式）。</summary>
+    private bool IsSingleItemPlaylist => _playOrder.Count == 1;
+
     private async Task PlayItemAsync(MediaItem item, TaskCompletionSource<bool> done)
     {
+        // 单素材节目单：固定显示、不自动刷新/切页；视频自动循环。
+        if (IsSingleItemPlaylist)
+        {
+            await PlaySingleItemAsync(item, done);
+            return;
+        }
+
         switch (item.Type)
         {
             case MediaType.Image:
@@ -154,6 +166,69 @@ public class PlaybackEngine : IDisposable
                 _ = DelayThen(done, item.DurationSeconds > 0 ? item.DurationSeconds : 30);
                 await done.Task;
                 break;
+        }
+    }
+
+    /// <summary>
+    /// 单素材固定显示：图片/网页持续显示，视频循环播放；
+    /// 不自动刷新页面、不自动切换，仅在收到控制端指令（next/prev/换节目）时退出。
+    /// </summary>
+    private async Task PlaySingleItemAsync(MediaItem item, TaskCompletionSource<bool> done)
+    {
+        switch (item.Type)
+        {
+            case MediaType.Image:
+                ShowImage(item);
+                await done.Task; // 固定显示，直到外部指令打断
+                break;
+
+            case MediaType.Video:
+                _videoEnded = done;
+                if (!ShowVideo(item))
+                {
+                    done.TrySetResult(true);
+                    await done.Task;
+                }
+                else
+                {
+                    // 视频自动循环：MediaEnded 后重新播放，直到 done 被打断
+                    await LoopVideoUntilDoneAsync(done);
+                }
+                _video.Stop();
+                _video.Source = null;
+                _videoEnded = null;
+                break;
+
+            case MediaType.Web:
+                ShowWeb(item);
+                await done.Task; // 固定显示网页，不刷新，直到外部指令打断
+                break;
+        }
+    }
+
+    /// <summary>循环播放视频，直到 done 完成（外部打断换节目/下一首）。</summary>
+    private async Task LoopVideoUntilDoneAsync(TaskCompletionSource<bool> done)
+    {
+        while (!_disposed && !done.Task.IsCompleted)
+        {
+            var ended = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _videoEnded = ended;
+            // MediaEnded 或 MediaFailed 都会触发 ended
+            var completed = await Task.WhenAny(ended.Task, done.Task);
+            if (completed == done.Task)
+            {
+                break;
+            }
+            // 视频结束，循环重播
+            try
+            {
+                _video.Position = TimeSpan.Zero;
+                _video.Play();
+            }
+            catch
+            {
+                break;
+            }
         }
     }
 
@@ -234,6 +309,8 @@ public class PlaybackEngine : IDisposable
         }
     }
 
+    private string? _loadedWebUrl;
+
     private void ShowWeb(MediaItem item)
     {
         if (string.IsNullOrEmpty(item.Url))
@@ -243,7 +320,17 @@ public class PlaybackEngine : IDisposable
         }
         try
         {
+            // 若已加载同一网址，则不刷新（避免控制端已操作过的页面内容丢失）；
+            // 仅首次加载或网址变化时才重新导航。
+            if (_web.CoreWebView2 != null && _loadedWebUrl == item.Url)
+            {
+                HideAll();
+                _web.Visibility = Visibility.Visible;
+                return;
+            }
+
             _web.Source = new Uri(item.Url, UriKind.Absolute);
+            _loadedWebUrl = item.Url;
             HideAll();
             _web.Visibility = Visibility.Visible;
         }
@@ -253,6 +340,9 @@ public class PlaybackEngine : IDisposable
             ShowPlaceholder($"网页加载中：{item.Url}");
         }
     }
+
+    /// <summary>清除已加载网页地址记录（用于强制重新加载，如重新下发节目单）。</summary>
+    public void ResetWebCache() => _loadedWebUrl = null;
 
     private static string DisplayName(MediaItem item)
     {

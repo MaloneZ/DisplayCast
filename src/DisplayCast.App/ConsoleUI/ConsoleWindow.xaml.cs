@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using DisplayCast.Core;
@@ -24,6 +25,9 @@ public partial class ConsoleWindow : Window
     private Playlist? _currentPlaylist;
     private DispatcherTimer? _refreshTimer;
     private bool _refreshing;
+    // 设备拖动排序相关
+    private DeviceViewModel? _draggedDevice;
+    private System.Windows.Point _dragStartPoint;
 
     private static readonly string[] ImageExts = { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp" };
 
@@ -133,6 +137,61 @@ public partial class ConsoleWindow : Window
         SaveData();
     }
 
+    private void RenamePlaylistButton_Click(object sender, RoutedEventArgs e)
+    {
+        var p = PlaylistCombo.SelectedItem as Playlist;
+        if (p == null) return;
+        var name = Interaction.InputBox("请输入节目单新名称：", "重命名节目单", p.Name);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        p.Name = name.Trim();
+        // 刷新 ComboBox 显示
+        PlaylistCombo.ItemsSource = null;
+        PlaylistCombo.ItemsSource = _data.Playlists;
+        PlaylistCombo.SelectedItem = p;
+        SaveData();
+        UpdateStatusBar($"已重命名为「{p.Name}」");
+    }
+
+    /// <summary>点击设备时，自动跳选并高亮该设备当前应用的节目单。</summary>
+    private void DevicesList_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        var d = DevicesList.SelectedItem as DeviceViewModel;
+        if (d == null) return;
+        var pid = FindAppliedPlaylistId(d);
+        if (string.IsNullOrEmpty(pid)) return;
+        var p = _data.Playlists.FirstOrDefault(x => x.Id == pid);
+        if (p != null && !ReferenceEquals(PlaylistCombo.SelectedItem, p))
+        {
+            PlaylistCombo.SelectedItem = p;
+            HighlightPlaylist(p);
+        }
+    }
+
+    /// <summary>查找某设备当前应用的节目单 ID（优先读取本地缓存的设备-节目单映射）。</summary>
+    private string? FindAppliedPlaylistId(DeviceViewModel device)
+    {
+        if (_data.DevicePlaylists.TryGetValue(device.Id, out var pid))
+            return pid;
+        return null;
+    }
+
+    /// <summary>高亮当前节目单（视觉提示）。</summary>
+    private void HighlightPlaylist(Playlist p)
+    {
+        PlaylistCombo.BorderBrush = System.Windows.Media.Brushes.Orange;
+        PlaylistCombo.BorderThickness = new System.Windows.Thickness(1.5);
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(1200);
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                PlaylistCombo.BorderBrush = System.Windows.Media.Brushes.Gray;
+                PlaylistCombo.BorderThickness = new System.Windows.Thickness(1);
+            });
+        });
+        UpdateStatusBar($"设备应用的节目单：{p.Name}");
+    }
+
     // ================= 素材库 =================
 
     private void AddMediaButton_Click(object sender, RoutedEventArgs e)
@@ -148,13 +207,16 @@ public partial class ConsoleWindow : Window
         {
             var ext = Path.GetExtension(f).ToLowerInvariant();
             bool isImage = ImageExts.Contains(ext);
-            _library.Add(new MediaItem
+            var item = new MediaItem
             {
                 Type = isImage ? MediaType.Image : MediaType.Video,
                 FilePath = f,
                 Name = Path.GetFileName(f),
                 DurationSeconds = isImage ? 15 : 0
-            });
+            };
+            // 填充元信息（文件大小、分辨率、视频时长）
+            MediaInfoReader.Fill(item);
+            _library.Add(item);
         }
         SaveData();
         UpdateStatusBar($"已导入 {dlg.FileNames.Length} 个素材");
@@ -298,6 +360,11 @@ public partial class ConsoleWindow : Window
             {
                 vm = new DeviceViewModel { Id = id };
                 _devices.Add(vm);
+                // 新发现的设备追加到持久化排序末尾
+                if (!_data.DeviceOrder.Contains(id)) _data.DeviceOrder.Add(id);
+                SaveData();
+                // 应用持久化排序（保证重启后顺序一致）
+                ApplyPersistedDeviceOrder();
             }
             if (!string.IsNullOrEmpty(msg.Name)) vm.Name = msg.Name;
             if (!string.IsNullOrEmpty(msg.Ip)) vm.Ip = msg.Ip;
@@ -305,6 +372,7 @@ public partial class ConsoleWindow : Window
             vm.CurrentItem = msg.CurrentItem;
             vm.Volume = msg.Volume;
             vm.ScreenOn = msg.ScreenOn;
+            vm.ForceFullscreen = msg.ForceFullscreen;
             vm.LastSeen = DateTime.UtcNow;
             vm.Status = "在线";
             if (_data.Groups.TryGetValue(id, out var g)) vm.Group = g;
@@ -341,6 +409,7 @@ public partial class ConsoleWindow : Window
                     d.CurrentItem = status.CurrentItem;
                     d.Volume = status.Volume;
                     d.ScreenOn = status.ScreenOn;
+                    d.ForceFullscreen = status.ForceFullscreen;
                     var jpg = await client.GetPreviewAsync();
                     if (jpg != null) d.SetPreview(jpg);
                 }
@@ -407,6 +476,12 @@ public partial class ConsoleWindow : Window
                         if (!up.Ok) UpdateStatusBar($"{d.Name}：文件 {fn} 上传失败");
                     }
                     var set = await client.SetPlaylistAsync(wire);
+                    if (set.Ok)
+                    {
+                        // 记录设备当前应用的节目单，供点击设备高亮使用
+                        if (_currentPlaylist != null) _data.DevicePlaylists[d.Id] = _currentPlaylist.Id;
+                        SaveData();
+                    }
                     UpdateStatusBar(set.Ok ? $"{d.Name}：下发成功" : $"{d.Name}：下发失败 {set.Error}");
                 }
                 catch (Exception ex)
@@ -443,6 +518,25 @@ public partial class ConsoleWindow : Window
         if (d == null) return;
         var r = await new DeviceClient(d.Ip, d.TcpPort).ControlAsync(d.ScreenOn ? "screen_off" : "screen_on");
         if (r.Ok) d.ScreenOn = !d.ScreenOn;
+    }
+
+    private async void DeviceFullscreenToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        var d = SelectedDevice();
+        if (d == null) return;
+        var target = !d.ForceFullscreen;
+        var r = await new DeviceClient(d.Ip, d.TcpPort).SetForceFullscreenAsync(target);
+        if (r.Ok)
+        {
+            d.ForceFullscreen = target;
+            UpdateStatusBar(target
+                ? $"已强制 {d.Name} 全屏显示"
+                : $"已关闭 {d.Name} 强制全屏（进程保持运行，可随时唤醒）");
+        }
+        else
+        {
+            UpdateStatusBar($"设置 {d.Name} 强制全屏失败 {r.Error}");
+        }
     }
 
     private async void VolumeDownButton_Click(object sender, RoutedEventArgs e) => await AdjustVolume(-10);
@@ -586,5 +680,76 @@ public partial class ConsoleWindow : Window
     private void UpdateStatusBar(string text)
     {
         StatusText.Text = $"{DateTime.Now:HH:mm:ss}  {text}";
+    }
+
+    // ================= 设备列表拖动排序 =================
+
+    private void DevicesList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _dragStartPoint = e.GetPosition(null);
+        var item = FindAncestor<ListViewItem>((System.Windows.DependencyObject)e.OriginalSource);
+        _draggedDevice = item?.DataContext as DeviceViewModel;
+    }
+
+    private void DevicesList_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _draggedDevice == null) return;
+        var pos = e.GetPosition(null);
+        if (Math.Abs(pos.X - _dragStartPoint.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(pos.Y - _dragStartPoint.Y) < SystemParameters.MinimumVerticalDragDistance)
+            return;
+
+        // 开始拖拽
+        var data = new DataObject(typeof(DeviceViewModel), _draggedDevice);
+        DragDrop.DoDragDrop(DevicesList, data, DragDropEffects.Move);
+        _draggedDevice = null;
+    }
+
+    private void DevicesList_Drop(object sender, DragEventArgs e)
+    {
+        var dropped = e.Data.GetData(typeof(DeviceViewModel)) as DeviceViewModel;
+        var target = FindAncestor<ListViewItem>((System.Windows.DependencyObject)e.OriginalSource)?.DataContext as DeviceViewModel;
+        if (dropped == null || target == null || dropped.Id == target.Id) return;
+
+        int oldIndex = _devices.IndexOf(dropped);
+        int newIndex = _devices.IndexOf(target);
+        if (oldIndex < 0 || newIndex < 0) return;
+
+        _devices.Move(oldIndex, newIndex);
+
+        // 持久化排序结果
+        _data.DeviceOrder = _devices.Select(d => d.Id).ToList();
+        SaveData();
+        UpdateStatusBar("设备排序已保存");
+    }
+
+    private static T? FindAncestor<T>(System.Windows.DependencyObject current) where T : System.Windows.DependencyObject
+    {
+        while (current != null)
+        {
+            if (current is T t) return t;
+            current = System.Windows.Media.VisualTreeHelper.GetParent(current);
+        }
+        return null;
+    }
+
+    /// <summary>按持久化排序恢复设备列表顺序（载入时调用）。</summary>
+    private void ApplyPersistedDeviceOrder()
+    {
+        if (_data.DeviceOrder.Count == 0) return;
+        var orderMap = new Dictionary<string, int>();
+        for (int i = 0; i < _data.DeviceOrder.Count; i++)
+            orderMap[_data.DeviceOrder[i]] = i;
+
+        var sorted = _devices
+            .OrderBy(d => orderMap.TryGetValue(d.Id, out var idx) ? idx : int.MaxValue)
+            .ToList();
+
+        // 用 Move 保持 ObservableCollection 的顺序，避免重建 ItemsSource
+        for (int i = 0; i < sorted.Count; i++)
+        {
+            int cur = _devices.IndexOf(sorted[i]);
+            if (cur != i) _devices.Move(cur, i);
+        }
     }
 }

@@ -101,11 +101,60 @@ public class PlayerServer
 
             case MsgType.UploadFile:
                 {
+                    // 分块上传：读二进制块帧，写入临时文件；最后一块时校验哈希并落盘
                     var data = await Framing.ReadAsync(stream);
                     string? path = null;
+                    string? err = null;
                     if (!string.IsNullOrEmpty(msg.FileName))
-                        path = _window.Dispatcher.Invoke(() => _window.SaveUploadedFile(msg.FileName!, data));
-                    await WriteAsync(stream, Ack(path != null, path == null ? "保存失败" : null));
+                    {
+                        if (msg.ChunkCount > 1)
+                        {
+                            // 分块模式
+                            var partPath = _window.Dispatcher.Invoke(() =>
+                                _window.SaveChunk(msg.FileName!, msg.ChunkIndex, data));
+                            if (partPath == null) err = "分块写入失败";
+                            else if (msg.ChunkIndex == msg.ChunkCount - 1)
+                            {
+                                var finalPath = _window.Dispatcher.Invoke(() =>
+                                    _window.FinalizeFile(msg.FileName!, msg.FileHash ?? ""));
+                                if (finalPath == null) err = "文件校验失败（哈希不匹配）";
+                                else path = finalPath;
+                            }
+                            else
+                            {
+                                // 中间块，未完成
+                                path = partPath;
+                            }
+                        }
+                        else
+                        {
+                            // 单块模式（小文件直接写）
+                            path = _window.Dispatcher.Invoke(() => _window.SaveUploadedFile(msg.FileName!, data));
+                        }
+                    }
+                    var resp = new NetMsg
+                    {
+                        Type = MsgType.Ack,
+                        Ok = path != null,
+                        Error = err ?? (path == null ? "保存失败" : null),
+                        FileName = msg.FileName
+                    };
+                    await WriteAsync(stream, resp);
+                }
+                break;
+
+            case MsgType.FileExists:
+                {
+                    bool exists = _window.Dispatcher.Invoke(() =>
+                        _window.FileExistsWithHash(msg.FileName, msg.FileHash ?? ""));
+                    await WriteAsync(stream, new NetMsg { Type = MsgType.Ack, Ok = exists, FileName = msg.FileName });
+                }
+                break;
+
+            case MsgType.DeleteFile:
+                {
+                    bool deleted = _window.Dispatcher.Invoke(() => _window.DeleteFile(msg.FileName));
+                    await WriteAsync(stream, Ack(deleted, deleted ? null : "文件不存在"));
                 }
                 break;
 

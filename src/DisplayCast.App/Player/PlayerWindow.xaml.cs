@@ -208,16 +208,34 @@ public partial class PlayerWindow : Window
 
     public void ApplyPlaylist(Playlist playlist)
     {
+        // 素材路径修正为节目单文件夹路径（程序同目录 playlist/）
         foreach (var it in playlist.Items)
         {
             if (it.Type != MediaType.Web && !string.IsNullOrEmpty(it.FilePath))
-                it.FilePath = Path.Combine(AppPaths.MediaDir, Path.GetFileName(it.FilePath));
+                it.FilePath = Path.Combine(AppPaths.PlaylistDir, Path.GetFileName(it.FilePath));
         }
+
+        // 切换节目单时，清理节目单文件夹中不在新节目单内的旧素材
+        var keepNames = playlist.Items
+            .Where(it => it.Type != MediaType.Web && !string.IsNullOrEmpty(it.FilePath))
+            .Select(it => Path.GetFileName(it.FilePath)!);
+        _store.CleanupFilesExcept(keepNames);
+
         _store.SavePlaylist(playlist);
         _engine.SetPlaylist(playlist);
     }
 
     public string? SaveUploadedFile(string fileName, byte[] data) => _store.SaveFile(fileName, data);
+
+    public string? SaveChunk(string fileName, int chunkIndex, byte[] chunk) => _store.SaveChunk(fileName, chunkIndex, chunk);
+
+    public string? FinalizeFile(string fileName, string expectedHash) => _store.FinalizeFile(fileName, expectedHash);
+
+    public bool FileExistsWithHash(string? fileName, string hash) =>
+        !string.IsNullOrEmpty(fileName) && _store.FileExistsWithHash(fileName, hash);
+
+    public bool DeleteFile(string? fileName) =>
+        !string.IsNullOrEmpty(fileName) && _store.DeleteFile(fileName);
 
     public List<string> ListFiles() => _store.ListFiles();
 

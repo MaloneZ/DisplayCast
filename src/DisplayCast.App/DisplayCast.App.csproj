@@ -10,7 +10,7 @@
     <RootNamespace>DisplayCast</RootNamespace>
     <AssemblyName>DisplayCast</AssemblyName>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <AssemblyTitle>DisplayCast 播控</AssemblyTitle>
     <Product>DisplayCast</Product>
     <Description>局域网显示设备播控软件</Description>

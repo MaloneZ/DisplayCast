@@ -1,2 +1,0 @@
-# 批处理文件在 Windows 上必须使用 CRLF 行尾，否则无法正常执行
-*.bat text eol=crlf

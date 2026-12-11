@@ -26,6 +26,10 @@ public static class MsgType
     public const string Emergency = "emergency";
     public const string WebAction = "web_action";
     public const string Ack = "ack";
+    // 文件校验：询问播放端某文件是否存在且哈希匹配
+    public const string FileExists = "file_exists";
+    // 删除播放端素材文件（切换节目单时清理）
+    public const string DeleteFile = "delete_file";
 }
 
 /// <summary>协议消息（JSON 序列化，扁平结构便于扩展）。</summary>
@@ -53,6 +57,16 @@ public class NetMsg
     public string? FileName { get; set; }
     public int FileLength { get; set; }
     public List<string>? Files { get; set; }
+
+    // 文件传输：SHA256 校验 + 分块传输
+    /// <summary>文件 SHA256 校验值（hex），用于传输完整性校验。</summary>
+    public string? FileHash { get; set; }
+    /// <summary>分块传输时的块序号（从 0 开始）。</summary>
+    public int ChunkIndex { get; set; }
+    /// <summary>分块传输的总块数。</summary>
+    public int ChunkCount { get; set; }
+    /// <summary>单个素材的传输进度（0~100），播放端回传用于控制端展示。</summary>
+    public int Progress { get; set; }
 
     // 控制动作：next / prev / screen_on / screen_off / volume / restart / fullscreen_on / fullscreen_off
     public string? ControlAction { get; set; }

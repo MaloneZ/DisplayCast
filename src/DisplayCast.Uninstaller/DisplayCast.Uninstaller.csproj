@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>DisplayCast.Uninstaller</RootNamespace>
+    <AssemblyName>DisplayCast-Uninstall</AssemblyName>
+    <Version>0.4.0</Version>
+    <AssemblyTitle>DisplayCast 卸载程序</AssemblyTitle>
+    <Product>DisplayCast</Product>
+    <Description>DisplayCast 卸载程序（清除所有安装信息）</Description>
+  </PropertyGroup>
+
+</Project>

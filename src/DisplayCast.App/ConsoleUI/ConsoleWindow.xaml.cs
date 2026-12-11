@@ -28,6 +28,9 @@ public partial class ConsoleWindow : Window
     // 设备拖动排序相关
     private DeviceViewModel? _draggedDevice;
     private System.Windows.Point _dragStartPoint;
+    // 下发任务队列（保证不因切换设备/节目单而中断）
+    private readonly Queue<PushTask> _pushQueue = new();
+    private bool _pushRunning;
 
     private static readonly string[] ImageExts = { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp" };
 
@@ -41,6 +44,32 @@ public partial class ConsoleWindow : Window
         _library = new ObservableCollection<MediaItem>(_data.Library);
         LibraryList.ItemsSource = _library;
         DevicesList.ItemsSource = _devices;
+
+        // 打开时检测素材库文件有效性：失效文件自动从素材库删除
+        ValidateLibrary();
+    }
+
+    /// <summary>检测素材库中所有素材文件的有效性，失效者自动删除（含本地文件与同步文件夹）。</summary>
+    private void ValidateLibrary()
+    {
+        Directory.CreateDirectory(AppPaths.LibraryDir);
+        var removed = new List<MediaItem>();
+        foreach (var m in _library)
+        {
+            if (m.Type == MediaType.Web) continue; // 网页素材不涉及文件
+            bool valid = !string.IsNullOrEmpty(m.FilePath) && File.Exists(m.FilePath);
+            if (!valid)
+            {
+                removed.Add(m);
+            }
+        }
+
+        if (removed.Count > 0)
+        {
+            foreach (var m in removed) _library.Remove(m);
+            SaveData();
+            UpdateStatusBar($"已自动移除 {removed.Count} 个失效素材");
+        }
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -217,6 +246,9 @@ public partial class ConsoleWindow : Window
             // 填充元信息（文件大小、分辨率、视频时长）
             MediaInfoReader.Fill(item);
             _library.Add(item);
+
+            // 同步保存到软件同目录素材库文件夹
+            SyncFileToLibrary(f);
         }
         SaveData();
         UpdateStatusBar($"已导入 {dlg.FileNames.Length} 个素材");
@@ -241,8 +273,46 @@ public partial class ConsoleWindow : Window
     private void RemoveMediaButton_Click(object sender, RoutedEventArgs e)
     {
         var sel = LibraryList.SelectedItems.Cast<MediaItem>().ToList();
-        foreach (var m in sel) _library.Remove(m);
+        foreach (var m in sel)
+        {
+            _library.Remove(m);
+            // 同步删除素材库文件夹中的副本
+            RemoveFileFromLibrary(m);
+        }
         SaveData();
+        UpdateStatusBar($"已删除 {sel.Count} 个素材");
+    }
+
+    /// <summary>把源文件同步复制到软件同目录的素材库文件夹（library/）。</summary>
+    private void SyncFileToLibrary(string sourcePath)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.LibraryDir);
+            var dest = Path.Combine(AppPaths.LibraryDir, Path.GetFileName(sourcePath));
+            if (string.Equals(sourcePath, dest, StringComparison.OrdinalIgnoreCase)) return;
+            File.Copy(sourcePath, dest, overwrite: true);
+        }
+        catch
+        {
+            // 同步失败不阻断导入主流程
+        }
+    }
+
+    /// <summary>从素材库文件夹删除素材副本。</summary>
+    private void RemoveFileFromLibrary(MediaItem item)
+    {
+        try
+        {
+            if (item.Type == MediaType.Web || string.IsNullOrEmpty(item.FilePath)) return;
+            var name = Path.GetFileName(item.FilePath);
+            var dest = Path.Combine(AppPaths.LibraryDir, name);
+            if (File.Exists(dest)) File.Delete(dest);
+        }
+        catch
+        {
+            // 忽略
+        }
     }
 
     private void AddToPlaylistButton_Click(object sender, RoutedEventArgs e)
@@ -449,51 +519,146 @@ public partial class ConsoleWindow : Window
             return;
         }
 
-        PushButton.IsEnabled = false;
+        // 深拷贝节目单与素材列表，避免下发过程中用户编辑节目单/素材库导致数据错乱
+        var playlistSnapshot = JsonStore.Clone(_currentPlaylist);
+        var itemsSnapshot = _playlistItems.Select(JsonStore.Clone).ToList();
+
+        // 入队：每台设备一个下发任务
+        foreach (var d in selected)
+        {
+            _pushQueue.Enqueue(new PushTask(d, playlistSnapshot, itemsSnapshot));
+        }
+
+        UpdateStatusBar($"已加入下发队列：{selected.Count} 台设备");
+        _ = ProcessPushQueueAsync();
+    }
+
+    /// <summary>下发任务：绑定设备 + 快照节目单，独立执行不因界面操作中断。</summary>
+    private sealed class PushTask
+    {
+        public DeviceViewModel Device { get; }
+        public Playlist Playlist { get; }
+        public List<MediaItem> Items { get; }
+        public PushTask(DeviceViewModel device, Playlist playlist, List<MediaItem> items)
+        {
+            Device = device;
+            Playlist = playlist;
+            Items = items;
+        }
+    }
+
+    /// <summary>顺序处理下发队列，避免并发上传同一播放端导致协议错乱。</summary>
+    private async Task ProcessPushQueueAsync()
+    {
+        if (_pushRunning) return;
+        _pushRunning = true;
         try
         {
-            var wire = JsonStore.Clone(_currentPlaylist);
-            foreach (var it in wire.Items)
+            while (_pushQueue.Count > 0)
             {
-                if (it.Type != MediaType.Web && !string.IsNullOrEmpty(it.FilePath))
-                    it.FilePath = Path.GetFileName(it.FilePath);
-            }
-
-            foreach (var d in selected)
-            {
-                try
-                {
-                    var client = new DeviceClient(d.Ip, d.TcpPort);
-                    var existing = await client.ListFilesAsync();
-                    foreach (var it in _playlistItems)
-                    {
-                        if (it.Type == MediaType.Web || string.IsNullOrEmpty(it.FilePath)) continue;
-                        var fn = Path.GetFileName(it.FilePath);
-                        if (existing.Contains(fn)) continue;
-                        if (!File.Exists(it.FilePath)) continue;
-                        var data = await File.ReadAllBytesAsync(it.FilePath);
-                        var up = await client.UploadFileAsync(fn, data);
-                        if (!up.Ok) UpdateStatusBar($"{d.Name}：文件 {fn} 上传失败");
-                    }
-                    var set = await client.SetPlaylistAsync(wire);
-                    if (set.Ok)
-                    {
-                        // 记录设备当前应用的节目单，供点击设备高亮使用
-                        if (_currentPlaylist != null) _data.DevicePlaylists[d.Id] = _currentPlaylist.Id;
-                        SaveData();
-                    }
-                    UpdateStatusBar(set.Ok ? $"{d.Name}：下发成功" : $"{d.Name}：下发失败 {set.Error}");
-                }
-                catch (Exception ex)
-                {
-                    UpdateStatusBar($"{d.Name}：下发异常 {ex.Message}");
-                }
+                var task = _pushQueue.Dequeue();
+                await PushToDeviceAsync(task);
             }
         }
         finally
         {
-            PushButton.IsEnabled = true;
+            _pushRunning = false;
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                PushProgressPanel.Visibility = Visibility.Collapsed;
+                PushButton.IsEnabled = true;
+            });
         }
+    }
+
+    /// <summary>向单台设备下发节目单（上传素材 + 校验 + 设置节目单）。</summary>
+    private async Task PushToDeviceAsync(PushTask task)
+    {
+        var d = task.Device;
+        var wire = JsonStore.Clone(task.Playlist);
+        foreach (var it in wire.Items)
+        {
+            if (it.Type != MediaType.Web && !string.IsNullOrEmpty(it.FilePath))
+                it.FilePath = Path.GetFileName(it.FilePath);
+        }
+
+        try
+        {
+            var client = new DeviceClient(d.Ip, d.TcpPort);
+
+            // 收集需要上传的文件（非网页素材）
+            var filesToUpload = new List<MediaItem>();
+            foreach (var it in task.Items)
+            {
+                if (it.Type == MediaType.Web || string.IsNullOrEmpty(it.FilePath)) continue;
+                if (!File.Exists(it.FilePath)) continue;
+                filesToUpload.Add(it);
+            }
+
+            // 逐个上传（含进度显示），每上传前先问播放端是否已有且哈希匹配
+            int done = 0;
+            foreach (var it in filesToUpload)
+            {
+                var fn = Path.GetFileName(it.FilePath!);
+                var data = await File.ReadAllBytesAsync(it.FilePath!);
+                int basePercent = (int)(done * 100.0 / Math.Max(1, filesToUpload.Count));
+                UpdatePushProgress(d.Name, fn, basePercent, "检查中…");
+
+                // 增量判断：文件已存在且哈希匹配则跳过
+                bool exists = await client.FileExistsWithHashAsync(fn, data);
+                if (exists)
+                {
+                    done++;
+                    UpdatePushProgress(d.Name, fn, (int)(done * 100.0 / Math.Max(1, filesToUpload.Count)), "已存在，跳过");
+                    continue;
+                }
+
+                UpdatePushProgress(d.Name, fn, basePercent, "传输中…");
+                var up = await client.UploadFileAsync(fn, data);
+                if (!up.Ok)
+                {
+                    UpdateStatusBar($"{d.Name}：文件 {fn} 上传失败 - {up.Error}");
+                    UpdatePushProgress(d.Name, fn, basePercent, "上传失败");
+                    return; // 关键文件失败，中止本设备下发，避免下发残缺节目单
+                }
+                done++;
+                UpdatePushProgress(d.Name, fn, (int)(done * 100.0 / Math.Max(1, filesToUpload.Count)), "已完成");
+            }
+
+            // 素材全部就绪后，再设置节目单
+            UpdatePushProgress(d.Name, "", 100, "设置节目单…");
+            var set = await client.SetPlaylistAsync(wire);
+            if (set.Ok)
+            {
+                if (_currentPlaylist != null) _data.DevicePlaylists[d.Id] = task.Playlist.Id;
+                SaveData();
+                UpdateStatusBar($"{d.Name}：下发成功（{filesToUpload.Count} 个素材）");
+                UpdatePushProgress(d.Name, "", 100, "下发完成");
+            }
+            else
+            {
+                UpdateStatusBar($"{d.Name}：下发失败 {set.Error}");
+                UpdatePushProgress(d.Name, "", 100, "下发失败");
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusBar($"{d.Name}：下发异常 {ex.Message}");
+        }
+    }
+
+    /// <summary>更新下发进度条与文本。</summary>
+    private void UpdatePushProgress(string deviceName, string fileName, int percent, string stage)
+    {
+        _ = Dispatcher.BeginInvoke(() =>
+        {
+            PushProgressPanel.Visibility = Visibility.Visible;
+            PushButton.IsEnabled = false;
+            PushProgressBar.Value = Math.Clamp(percent, 0, 100);
+            PushProgressPercent.Text = $"{Math.Clamp(percent, 0, 100)}%";
+            var filePart = string.IsNullOrEmpty(fileName) ? "" : $" · {fileName}";
+            PushProgressText.Text = $"{deviceName}{filePart} - {stage}";
+        });
     }
 
     // ================= 远程控制 =================

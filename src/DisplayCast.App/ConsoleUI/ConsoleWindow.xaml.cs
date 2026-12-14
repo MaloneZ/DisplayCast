@@ -519,9 +519,12 @@ public partial class ConsoleWindow : Window
             return;
         }
 
-        // 深拷贝节目单与素材列表，避免下发过程中用户编辑节目单/素材库导致数据错乱
+        // 深拷贝节目单与素材列表，避免下发过程中用户编辑节目单/素材库导致数据错乱。
+        // 关键：节目单条目与待上传素材必须来自同一份当前列表快照，
+        // 否则可能出现新素材已上传、实际下发的却仍是旧节目单的情况。
         var playlistSnapshot = JsonStore.Clone(_currentPlaylist);
         var itemsSnapshot = _playlistItems.Select(JsonStore.Clone).ToList();
+        playlistSnapshot.Items = itemsSnapshot.Select(JsonStore.Clone).ToList();
 
         // 入队：每台设备一个下发任务
         foreach (var d in selected)
@@ -576,6 +579,8 @@ public partial class ConsoleWindow : Window
     {
         var d = task.Device;
         var wire = JsonStore.Clone(task.Playlist);
+        // 上传与节目单始终使用同一份素材快照，防止多素材只下发旧条目。
+        wire.Items = task.Items.Select(JsonStore.Clone).ToList();
         foreach (var it in wire.Items)
         {
             if (it.Type != MediaType.Web && !string.IsNullOrEmpty(it.FilePath))
@@ -595,34 +600,57 @@ public partial class ConsoleWindow : Window
                 filesToUpload.Add(it);
             }
 
-            // 逐个上传（含进度显示），每上传前先问播放端是否已有且哈希匹配
-            int done = 0;
+            // 按全部素材的总字节数计算进度（而非按文件个数），实现 1% 粒度。
+            var fileSizes = filesToUpload.ToDictionary(it => it, it => new FileInfo(it.FilePath!).Length);
+            long totalBytes = fileSizes.Values.Sum();
+            long completedBytes = 0;
+            int lastPercent = -1;
+            DateTime lastSpeedRefresh = DateTime.MinValue;
+
             foreach (var it in filesToUpload)
             {
                 var fn = Path.GetFileName(it.FilePath!);
-                var data = await File.ReadAllBytesAsync(it.FilePath!);
-                int basePercent = (int)(done * 100.0 / Math.Max(1, filesToUpload.Count));
-                UpdatePushProgress(d.Name, fn, basePercent, "检查中…");
+                long fileSize = fileSizes[it];
+                int Percent(long bytes) => totalBytes > 0
+                    ? Math.Clamp((int)(bytes * 100.0 / totalBytes), 0, 100)
+                    : 100;
+
+                UpdatePushProgress(d.Name, fn, Percent(completedBytes), "校验源文件…");
+                string hash = await DeviceClient.ComputeFileHashAsync(it.FilePath!);
 
                 // 增量判断：文件已存在且哈希匹配则跳过
-                bool exists = await client.FileExistsWithHashAsync(fn, data);
+                bool exists = await client.FileExistsWithHashAsync(fn, hash);
                 if (exists)
                 {
-                    done++;
-                    UpdatePushProgress(d.Name, fn, (int)(done * 100.0 / Math.Max(1, filesToUpload.Count)), "已存在，跳过");
+                    completedBytes += fileSize;
+                    lastPercent = Percent(completedBytes);
+                    UpdatePushProgress(d.Name, fn, lastPercent, "已存在，跳过");
                     continue;
                 }
 
-                UpdatePushProgress(d.Name, fn, basePercent, "传输中…");
-                var up = await client.UploadFileAsync(fn, data);
+                var up = await client.UploadFileAsync(fn, it.FilePath!, hash, p =>
+                {
+                    long overallBytes = completedBytes + p.BytesSent;
+                    int percent = Percent(overallBytes);
+                    var now = DateTime.UtcNow;
+                    // 百分比每变化 1% 必更新；同百分比内每 0.5 秒刷新一次速度。
+                    if (percent != lastPercent || now - lastSpeedRefresh >= TimeSpan.FromMilliseconds(500))
+                    {
+                        lastPercent = percent;
+                        lastSpeedRefresh = now;
+                        UpdatePushProgress(d.Name, fn, percent, "传输中…", p.BytesPerSecond);
+                    }
+                });
                 if (!up.Ok)
                 {
                     UpdateStatusBar($"{d.Name}：文件 {fn} 上传失败 - {up.Error}");
-                    UpdatePushProgress(d.Name, fn, basePercent, "上传失败");
+                    UpdatePushProgress(d.Name, fn, Percent(completedBytes), "上传失败");
                     return; // 关键文件失败，中止本设备下发，避免下发残缺节目单
                 }
-                done++;
-                UpdatePushProgress(d.Name, fn, (int)(done * 100.0 / Math.Max(1, filesToUpload.Count)), "已完成");
+
+                completedBytes += fileSize;
+                lastPercent = Percent(completedBytes);
+                UpdatePushProgress(d.Name, fn, lastPercent, "已完成");
             }
 
             // 素材全部就绪后，再设置节目单
@@ -644,11 +672,13 @@ public partial class ConsoleWindow : Window
         catch (Exception ex)
         {
             UpdateStatusBar($"{d.Name}：下发异常 {ex.Message}");
+            UpdatePushProgress(d.Name, "", 0, $"下发失败：{ex.Message}");
         }
     }
 
-    /// <summary>更新下发进度条与文本。</summary>
-    private void UpdatePushProgress(string deviceName, string fileName, int percent, string stage)
+    /// <summary>更新下发进度条、文本与传输速度。</summary>
+    private void UpdatePushProgress(string deviceName, string fileName, int percent, string stage,
+        double? bytesPerSecond = null)
     {
         _ = Dispatcher.BeginInvoke(() =>
         {
@@ -656,9 +686,18 @@ public partial class ConsoleWindow : Window
             PushButton.IsEnabled = false;
             PushProgressBar.Value = Math.Clamp(percent, 0, 100);
             PushProgressPercent.Text = $"{Math.Clamp(percent, 0, 100)}%";
+            PushProgressSpeed.Text = bytesPerSecond.HasValue ? FormatSpeed(bytesPerSecond.Value) : "";
             var filePart = string.IsNullOrEmpty(fileName) ? "" : $" · {fileName}";
             PushProgressText.Text = $"{deviceName}{filePart} - {stage}";
         });
+    }
+
+    private static string FormatSpeed(double bytesPerSecond)
+    {
+        if (bytesPerSecond >= 1024 * 1024 * 1024) return $"{bytesPerSecond / (1024 * 1024 * 1024):F2} GB/s";
+        if (bytesPerSecond >= 1024 * 1024) return $"{bytesPerSecond / (1024 * 1024):F1} MB/s";
+        if (bytesPerSecond >= 1024) return $"{bytesPerSecond / 1024:F1} KB/s";
+        return $"{bytesPerSecond:F0} B/s";
     }
 
     // ================= 远程控制 =================

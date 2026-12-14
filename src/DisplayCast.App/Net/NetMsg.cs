@@ -55,7 +55,7 @@ public class NetMsg
 
     // 文件
     public string? FileName { get; set; }
-    public int FileLength { get; set; }
+    public long FileLength { get; set; }
     public List<string>? Files { get; set; }
 
     // 文件传输：SHA256 校验 + 分块传输

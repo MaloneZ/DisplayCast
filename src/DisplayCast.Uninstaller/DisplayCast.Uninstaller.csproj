@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>DisplayCast.Uninstaller</RootNamespace>
     <AssemblyName>DisplayCast-Uninstall</AssemblyName>
-    <Version>0.4.0</Version>
+    <Version>0.4.1</Version>
     <AssemblyTitle>DisplayCast 卸载程序</AssemblyTitle>
     <Product>DisplayCast</Product>
     <Description>DisplayCast 卸载程序（清除所有安装信息）</Description>

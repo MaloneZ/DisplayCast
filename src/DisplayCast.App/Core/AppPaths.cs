@@ -11,9 +11,9 @@ public static class AppPaths
     {
         get
         {
-            var baseDir = AppContext.BaseDirectory;
-            // 去掉尾部分隔符
-            return Path.GetDirectoryName(baseDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? baseDir;
+            // AppContext.BaseDirectory 在单文件发布时就是 EXE 所在目录；
+            // 仅去掉尾部分隔符，不能再取 Parent，否则素材目录会落到程序目录的上一级。
+            return AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         }
     }
 

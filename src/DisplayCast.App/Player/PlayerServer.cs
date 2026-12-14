@@ -107,29 +107,21 @@ public class PlayerServer
                     string? err = null;
                     if (!string.IsNullOrEmpty(msg.FileName))
                     {
-                        if (msg.ChunkCount > 1)
+                        // 单块与多块统一走临时文件 + SHA256 校验，避免小文件绕过完整性检查。
+                        var partPath = _window.Dispatcher.Invoke(() =>
+                            _window.SaveChunk(msg.FileName!, msg.ChunkIndex, data));
+                        if (partPath == null) err = "分块写入失败";
+                        else if (msg.ChunkIndex == msg.ChunkCount - 1)
                         {
-                            // 分块模式
-                            var partPath = _window.Dispatcher.Invoke(() =>
-                                _window.SaveChunk(msg.FileName!, msg.ChunkIndex, data));
-                            if (partPath == null) err = "分块写入失败";
-                            else if (msg.ChunkIndex == msg.ChunkCount - 1)
-                            {
-                                var finalPath = _window.Dispatcher.Invoke(() =>
-                                    _window.FinalizeFile(msg.FileName!, msg.FileHash ?? ""));
-                                if (finalPath == null) err = "文件校验失败（哈希不匹配）";
-                                else path = finalPath;
-                            }
-                            else
-                            {
-                                // 中间块，未完成
-                                path = partPath;
-                            }
+                            var finalPath = _window.Dispatcher.Invoke(() =>
+                                _window.FinalizeFile(msg.FileName!, msg.FileHash ?? ""));
+                            if (finalPath == null) err = "文件校验失败（哈希不匹配）";
+                            else path = finalPath;
                         }
                         else
                         {
-                            // 单块模式（小文件直接写）
-                            path = _window.Dispatcher.Invoke(() => _window.SaveUploadedFile(msg.FileName!, data));
+                            // 中间块已确认写入，等待后续块。
+                            path = partPath;
                         }
                     }
                     var resp = new NetMsg
